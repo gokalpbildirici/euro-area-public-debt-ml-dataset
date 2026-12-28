@@ -1,0 +1,192 @@
+================================================================================
+EURO BÖLGESİ KAMU BORCU TAHMİNİ — VERİ SETİ AÇIKLAMASI
+================================================================================
+
+KAYNAK MAKALE
+  Barbier-Gauchard & Sofianos (2024), BETA Working Paper 2024-47:
+  "Forecasting Public Debt in the Euro Area Using Machine Learning"
+  (Euro Bölgesi kamu borcunun makine öğrenmesiyle tahmini)
+
+  Makale kapsamı:
+  - 17 ülke: 20 Euro Bölgesi ülkesinden Kıbrıs, Malta ve Hırvatistan çıkarılmış.
+    Ülkeler (ISO3): AUT, BEL, EST, FIN, FRA, DEU, GRC, IRL, ITA, LVA, LTU,
+    LUX, NLD, PRT, SVK, SVN, ESP
+  - Dönem: 2000-2022 yıllık panel
+  - Ham değişken havuzu (Tablo 3): 566 değişken; her biri için en fazla 3 gecikme
+    (lag_1, lag_2, lag_3) üretilerek toplam 1694 sütuna ulaşılmış
+  - RFE (Recursive Feature Elimination) ile 25 özellik seçilmiş (Tablo 2)
+  - Hedef: shifted_sdg_value = bir sonraki yılın kamu borcu / GSYH oranı
+  - Gözlem sayısı: 340 = 17 ülke x 20 yıl (2003-2022)
+  - Bölünme: %80 eğitim içi (272) / %20 eğitim dışı OOS (68, yıllar 2019-2022)
+
+================================================================================
+1. NEDEN 340 x 27? (EN AZ SATIR/SÜTUN, VERİ KAYBI YOK)
+================================================================================
+
+- Makale 566 değişkeni 3 gecikmeyle 1694 sütuna çıkarıyor, sonra RFE ile 25
+  özelliğe indiriyor. Bunun 22'si açık API'lerden geliyor; 3'ü
+  (v2elfrcamp, v2elpeace, v2xpe_exlgeo) lisanslı V-Dem verisi, ücretsiz API'si
+  yok. Eğitim CSV'si yalnızca bu 22 API özelliğini + hedefi + 4 meta sütununu
+  tutar: 27 sütun. Kullanılmayan 1672 gecikmeli sütun bilgi kaybı değildir;
+  çünkü makalenin kendi model seçimi bunları zaten elemiştir.
+
+- 2000-2002 yılları yalnızca 3 yıllık gecikmeleri beslemek için kullanıldı;
+  eğitim satırları 2003-2022 = 17 x 20 = 340 (makaledeki gözlem sayısıyla
+  birebir). Bölünme de aynı: train 2003-2018 (272, %80) / oos 2019-2022
+  (68, %20). "split" sütunu bu ayrımı doğrudan taşır.
+
+- Hedef shifted_sdg_value = o satır yılının kamu borcu/GSYH oranı (özellikler
+  t-1, t-2, t-3'ten olduğu için bir sonraki yılı tahmin eder). Gelecek yıl
+  bilgisi (2023) gerekmez, dolayısıyla veri sızıntısı (leakage) yoktur.
+  Doğrulandı: ör. GRC 2022 = 177.8, AUT 2003 sdg_value_lag_1 = 67.4 <-> ham
+  2002 değeri.
+
+- Geniş panel (wide panel) tercih edildi: her satır bir (ülke, yıl) gözlemidir.
+  Uzun (long) formatta aynı bilgi 340 x 22 = 7480 satıra yayılırdı; bu ise
+  satır sayısını gereksiz yere 22 kat artırır ve ML kütüphanelerine doğrudan
+  girdi olmaz.
+
+- "Veri kaybı yok" ilkesi iki katmanlı uygulandı:
+  (a) train.csv: makalenin RFE ile seçtiği ve API'den alınabilen tüm özellikler
+      eksiksiz ve doğru gecikmelerle yer alır (0 boş hücre).
+  (b) raw_api_panel.csv: Tablo 3'teki API'den erişilebilen 241 Dünya Bankası
+      kodu + Eurostat/WGI/türetilmiş değişkenler 391 satırda (17 x 2000-2022)
+      kayıpsız saklanır. İleride farklı özellik seçimi veya gecikme denemesi
+      istenirse bu dosyadan yeniden üretilebilir.
+
+================================================================================
+2. train.csv SÜTUNLARI (27 = 4 meta + 22 özellik + 1 hedef)
+================================================================================
+
+Meta:
+  country_encoded : 0-16 arası kategorik ülke kodu (alfabetik ISO3 sırası)
+  country         : ISO3 ülke kodu
+  year            : gözlem yılı (2003-2022)
+  split           : "train" (2003-2018) veya "oos" (2019-2022)
+
+22 özellik (sütun adı = ham değişken + gecikme; kaynak):
+  CC.PER.RNK_lag_1              <- Data360 WB_WGI (GOV_WGI_CC / WGI_SC)
+  IP.JRN.ARTC.SC_lag_1          <- World Bank Indicators v2
+  NE.CON.PRVT.ZS_lag_2          <- World Bank Indicators v2
+  NE.CON.TOTL.ZS_lag_2          <- World Bank Indicators v2
+  NE.GDI.FTOT.ZS_lag_3          <- World Bank Indicators v2
+  NV.IND.MANF.ZS_lag_2          <- World Bank Indicators v2
+  NV.IND.TOTL.ZS_lag_1          <- World Bank Indicators v2
+  NV.IND.TOTL.ZS_lag_2          <- World Bank Indicators v2
+  NV.SRV.TOTL.ZS_lag_3          <- World Bank Indicators v2
+  NY.GDS.TOTL.ZS_lag_2          <- World Bank Indicators v2
+  RQ.PER.RNK_lag_1              <- Data360 WB_WGI (GOV_WGI_RQ / WGI_SC)
+  sdg_value_lag_1               <- Eurostat gov_10dd_edpt1 (PC_GDP/S13/GD)
+  sdg_value_lag_2               <- Eurostat gov_10dd_edpt1 (PC_GDP/S13/GD)
+  SL.AGR.EMPL.FE.ZS_lag_1       <- World Bank Indicators v2
+  SL.EMP.TOTL.SP.FE.NE.ZS_lag_1 <- World Bank Indicators v2
+  SL.EMP.TOTL.SP.ZS_lag_1       <- World Bank Indicators v2
+  SL.EMP.VULN.MA.ZS_lag_1       <- World Bank Indicators v2
+  SL.UEM.INTM.FE.ZS_lag_1       <- World Bank Indicators v2
+  SP.POP.5054.MA_lag_3          <- World Bank Indicators v2
+  spread_lag_1                  <- Eurostat IR.LT farkından türetilmiş
+  TX.VAL.MANF.ZS.UN_lag_2       <- World Bank Indicators v2
+  TX.VAL.MANF.ZS.UN_lag_3       <- World Bank Indicators v2
+
+Hedef:
+  shifted_sdg_value             <- sdg_value(t), kamu borcu / GSYH (%)
+                                   Aralık: 3.9 - 209.4
+
+Dahil edilemeyen 3 RFE özelliği (lisanslı V-Dem, ücretsiz API yok):
+  v2elfrcamp_lag_2  (seçim kampanyalarında özgür medya)
+  v2elpeace_lag_2   (seçimlerde şiddet)
+  v2xpe_exlgeo_lag_1 (kent-kır yerleşimine göre dışlanma endeksi)
+Ayrıca Tablo 3'teki ICRG (12), SWIID (4), I-IDEA (2) değişkenleri de ücretsiz
+API ile erişilebilir değildir.
+
+================================================================================
+3. DOSYALAR
+================================================================================
+
+  train.csv            340 satır x 27 sütun  -> doğrudan ML eğitimi için
+  raw_api_panel.csv    391 satır x 252 sütun -> 241 WB kodu + 8 Eurostat/WGI/
+                                                türetilmiş sütun; kayıpsız arşiv
+  build_dataset.py     Anahtarsız API çekici + lag/CSV üretici (stdlib Python 3)
+  dataset_metadata.json Kaynak URL'leri, eşleştirmeler, eksik veri raporu
+  README.md            Kısa kullanım ve tasarım özeti
+  aciklama.txt         Bu dosya
+
+================================================================================
+4. API KAYNAKLARI VE UYARLAMALAR (TÜMÜ ANAHTARSIZ)
+================================================================================
+
+- World Bank Indicators v2:
+  https://api.worldbank.org/v2/country/{iso3;/joined}/indicator/{code}?format=json&date=2000:2022&per_page=1000
+  Tek seferde 17 ülke (noktalı virgülle), tek gösterge; çoklu gösterge
+  desteklenmediği için Tablo 3'teki 288 kod ayrı ayrı çekildi. 241'i bu
+  ülkeler için veri döndürdü; 47'si arşivlenmiş WGI yüzdelik sırası veya
+  kaldırılmış Women Business and the Law (SG.* / SH.*) kodlarıdır.
+
+- World Bank Data360 WB_WGI:
+  https://data360api.worldbank.org/data360/data?DATABASE_ID=WB_WGI&INDICATOR={GOV_WGI_CC|GOV_WGI_RQ|GOV_WGI_RL}&COMP_BREAKDOWN_1=WGI_SC&REF_AREA={ISO3}&timePeriodFrom=2000&timePeriodTo=2022&format=csv
+  Arşivlenen CC.PER.RNK / RQ.PER.RNK / RL.PER.RNK yüzdelik sıralarının yerine
+  güncel WGI_SC (0-100) skoru kullanıldı. Ölçek ve yöntem değiştiği için bu
+  bir vekil (proxy) değişkendir; meta dosyasında açıkça belirtildi.
+
+- Eurostat gov_10dd_edpt1:
+  https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/gov_10dd_edpt1?format=JSON
+  unit=PC_GDP, sector=S13 (genel hükümet), na_item=GD -> sdg_value;
+  na_item=B9 (net borçlanma/borç verme) -> gov_value.
+  Not: Eurostat Yunanistan'ı ISO "GR" değil "EL" koduyla yayınlar; betik bu
+  eşleştirmeyi yapar.
+
+- Eurostat irt_lt_mcby_m ve irt_st_m:
+  https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/irt_lt_mcby_m?format=JSON
+  https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/irt_st_m?format=JSON
+  Aylık verilerin yıllık ortalaması alınarak IR.LT (EMU yakınsama uzun vadeli
+  tahvil getirisi) ve IR.ST (3 aylık para piyasası oranı, int_rt=IRT_M3)
+  üretildi. Makale bu iki seriyi OECD kodlarıyla (IR.LT, IR.ST) listeler;
+  Eurostat aynı EMU göstergelerini sağlar.
+  Türetilmiş değişken: spread = IR.LT(ülke) - IR.LT(DEU)  (10 yıl tahvil farkı;
+  Almanya için 0).
+
+- Eksik seri politikası:
+  Ülke bazlı IR.LT veya IR.ST yayınlanmayan yıllarda Euro Bölgesi (EA)
+  toplulaştırması yedek olarak kullanıldı (ör. EST 2000-2019 tahvil getirisi,
+  IR.ST için çoğu ülke). Sonuç: train.csv'de 0 boş hücre; makaledeki "ülke
+  ortalamasıyla doldurma" adımına gerek kalmadı. Ham panelde doldurma yapılmaz;
+  seyrek Dünya Bankası göstergelerinde boş hücreler olduğu gibi bırakıldı.
+
+================================================================================
+5. DOĞRULAMA VE TEKRAR ÜRETME
+================================================================================
+
+Doğrulama sonuçları:
+  - train.csv: 340 satır, 27 sütun, 8500 sayısal hücre, 0 boş / 0 geçersiz değer
+  - split dağılımı: train 272, oos 68
+  - lag doğruluğu: AUT 2003 sdg_value_lag_1 = 67.4 <-> ham 2002 sdg_value = 67.4
+                   AUT 2003 spread_lag_1 = 0.181667 <-> ham 2002 spread
+  - hedef doğruluğu: AUT 2003 shifted_sdg_value = 66.4 <-> ham 2003 sdg_value
+
+Tekrar üretme (Python 3, harici paket kurulumu yok):
+  python3 build_dataset.py            # önbelleği kullanır + ASCII başlık ve grafik
+  python3 build_dataset.py --refresh  # tüm API'leri baştan çeker
+  python3 build_dataset.py --no-art   # ASCII resim olmadan sade özet
+
+CLI çıktısı: betik çalışınca terminalde 5x5 blok harflerle "EURO DEBT ML"
+ASCII başlığı, 4 adımlı API ilerleme mesajları, satır/sütun özet kutusu ve
+2003-2022 yıllarına göre ortalama kamu borcu/GSYH oranının ASCII çubuk grafiği
+basılır (+ işareti OOS 2019-2022 yıllarını gösterir). Grafik veriden üretilir;
+sabit bir resim değildir, --refresh ile veri değişirse çubuklar da değişir.
+
+API önbelleği bilgisayara kurulum yapmaz; yalnızca
+/tmp/opencode/ahmetcankal_cache altında JSON/CSV yanıtları tutar. Çıktılar betiğin bulunduğu dizine yazılır.
+
+================================================================================
+6. SINIRLAMALAR
+================================================================================
+
+- 3 V-Dem siyasi değişken lisanslı olduğundan eğitim matrisinde yoktur;
+  makaleyle birebir model tekrarı için bu üç sütunun lisanslı veriden
+  eklenmesi gerekir.
+- WGI yüzdelik sıra yerine WGI_SC skoru, OECD faiz serisi yerine Eurostat
+  eşdeğerleri ve bazı yıllarda EA toplulaştırması kullanıldığı için değerler
+  makaledeki özel veri sürümüyle küçük farklılıklar gösterebilir.
+- Yıllık panel 17 ülke ile sınırlıdır; 340 gözlem küçük bir örnektir,
+  yüksek kapasiteli modellerde aşırı öğrenme (overfitting) riski dikkate
+  alınmalıdır.
